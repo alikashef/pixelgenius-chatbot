@@ -24,6 +24,8 @@ logger = logging.getLogger(__name__)
 PRIMARY_URL = "https://api.gapgpt.app/v1"
 FALLBACK_URL = "https://api.gapapi.com/v1"
 DEFAULT_MODEL = "gapgpt-qwen-3.6"
+GATEWAY_MODEL = "apx-deepseek-flash"
+GATEWAY_BASE_URL = "https://gateway.pixelgenius.ir/v1"
 VISION_MODEL = "claude-opus-4-6"
 SONNET_MODEL = "claude-sonnet-5-5"
 GPT_MINI_MODEL = "gpt-5-mini"
@@ -32,6 +34,7 @@ AI_TIMEOUT_SECONDS = 3.0
 
 AVAILABLE_MODELS = [
     DEFAULT_MODEL,
+    GATEWAY_MODEL,
     VISION_MODEL,
     SONNET_MODEL,
     GPT_MINI_MODEL,
@@ -40,14 +43,25 @@ AVAILABLE_MODELS = [
 
 MODEL_LABELS = {
     DEFAULT_MODEL: "GapGPT Qwen 3.6",
+    GATEWAY_MODEL: "APX DeepSeek Flash",
     VISION_MODEL: "Claude Opus 4.6",
     SONNET_MODEL: "Claude Sonnet 5.5",
     GPT_MINI_MODEL: "GPT-5 mini",
 }
 
 
+def gateway_available() -> bool:
+    return (
+        os.getenv("AI_GATEWAY_ENABLED", "").lower() in ("1", "true", "yes")
+        and bool(os.getenv("AI_GATEWAY_API_KEY", "").strip())
+        and os.getenv("AI_GATEWAY_BASE_URL", GATEWAY_BASE_URL).strip().rstrip("/") == GATEWAY_BASE_URL
+    )
+
+
 def selected_chat_model(settings: dict, mode: str = "sales") -> str:
     selected = (settings.get("designer_ai_model") if mode == "designer" else None) or settings.get("ai_model", DEFAULT_MODEL)
+    if selected == GATEWAY_MODEL and os.getenv("AI_GATEWAY_ENABLED", "").lower() not in ("1", "true", "yes"):
+        return DEFAULT_MODEL
     return selected if selected in AVAILABLE_MODELS else DEFAULT_MODEL
 
 
@@ -128,6 +142,18 @@ def _base_urls() -> list[str]:
     urls = [url.strip().rstrip("/") for url in configured.split(",") if url.strip()]
     urls.extend([PRIMARY_URL, FALLBACK_URL])
     return list(dict.fromkeys(urls))
+
+
+def _completion_routes(model: str, gap_key: str) -> list[tuple[str, str]]:
+    if model == GATEWAY_MODEL:
+        key = os.getenv("AI_GATEWAY_API_KEY", "").strip()
+        url = os.getenv("AI_GATEWAY_BASE_URL", GATEWAY_BASE_URL).strip().rstrip("/")
+        # Explicit model selection never falls through to another provider.
+        if not key or url != GATEWAY_BASE_URL:
+            logger.error("AI gateway key or trusted URL is not configured")
+            return []
+        return [(url, key)]
+    return [(url, gap_key) for url in _base_urls()] if gap_key else []
 
 
 def _request_timeout() -> float:
@@ -219,14 +245,13 @@ async def analyze_lead(settings: dict, messages: list[dict], mode: str = "design
     if on_stage:
         on_stage("thinking")
     api_key = os.getenv("GAPGPT_API_KEY", "")
-    if not api_key:
+    selected_model = selected_chat_model(settings, mode)
+    if not api_key and selected_model != GATEWAY_MODEL:
         logger.error("GAPGPT_API_KEY not configured; using offline chat fallback")
         return _offline_reply(messages, mode)
 
-    selected_model = selected_chat_model(settings, mode)
-
     knowledge = ""
-    if mode != "sales":
+    if mode != "sales" and api_key:
         if on_stage:
             on_stage("searching")
         knowledge = "\n\n".join(filter(None, [
@@ -240,8 +265,8 @@ async def analyze_lead(settings: dict, messages: list[dict], mode: str = "design
         ai_messages = ai_messages + [{"role": "user", "content": FINALIZE_INSTRUCTION}]
 
     for model in _model_order(selected_model, ai_messages):
-        for base_url in _base_urls():
-            client = AsyncOpenAI(base_url=base_url, api_key=api_key, timeout=max(_request_timeout(), 30.0) if model in (SONNET_MODEL, GPT_MINI_MODEL) else _request_timeout())
+        for base_url, route_key in _completion_routes(model, api_key):
+            client = AsyncOpenAI(base_url=base_url, api_key=route_key, timeout=max(_request_timeout(), 60.0) if model == GATEWAY_MODEL else (max(_request_timeout(), 30.0) if model in (SONNET_MODEL, GPT_MINI_MODEL) else _request_timeout()), **({"max_retries": 0} if model == GATEWAY_MODEL else {}))
             try:
                 response = await client.chat.completions.create(
                     model=model,
@@ -386,9 +411,9 @@ async def generate_project_brief(settings: dict, order: dict) -> dict:
     spec: dict = {}
     selected_model = selected_chat_model(settings, "designer")
 
-    if api_key:
-        for base_url in _base_urls():
-            client = AsyncOpenAI(base_url=base_url, api_key=api_key, timeout=max(_request_timeout(), 150.0))
+    if api_key or selected_model == GATEWAY_MODEL:
+        for base_url, route_key in _completion_routes(selected_model, api_key):
+            client = AsyncOpenAI(base_url=base_url, api_key=route_key, timeout=max(_request_timeout(), 150.0), **({"max_retries": 0} if selected_model == GATEWAY_MODEL else {}))
             try:
                 response = await client.chat.completions.create(
                     model=selected_model,

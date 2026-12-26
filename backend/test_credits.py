@@ -11,6 +11,10 @@ from services import credits
 
 
 class UsagePricingTests(unittest.TestCase):
+    def test_gateway_cost(self):
+        with patch.object(credits, "USD_TOMAN", 100000), patch.object(credits, "MARKUP", 1.5):
+            self.assertEqual(credits.usage_credits([("apx-deepseek-flash", 1000000, 1000000)]), (282, 2000000))
+
     def test_no_usage_costs_nothing(self):
         self.assertEqual(credits.usage_credits([]), (0, 0))
 

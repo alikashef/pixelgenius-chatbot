@@ -83,6 +83,38 @@ class ChatProgressTests(unittest.IsolatedAsyncioTestCase):
 
 
 class ModelIntegrationTests(unittest.IsolatedAsyncioTestCase):
+    def test_gateway_configuration_guard(self):
+        env = {"AI_GATEWAY_ENABLED": "true", "AI_GATEWAY_API_KEY": "synthetic-gateway"}
+        with patch.dict(analysis.os.environ, env, clear=True):
+            self.assertTrue(analysis.gateway_available())
+            analysis.os.environ["AI_GATEWAY_BASE_URL"] = "https://untrusted.invalid/v1"
+            self.assertFalse(analysis.gateway_available())
+            analysis.os.environ["AI_GATEWAY_ENABLED"] = "false"
+            self.assertFalse(analysis.gateway_available())
+
+    async def test_gateway_chat_route_and_guardrails(self):
+        image = [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,test"}}]}]
+        env = {"AI_GATEWAY_ENABLED": "true", "AI_GATEWAY_API_KEY": "synthetic-gateway", "GAPGPT_API_KEY": "synthetic-gap"}
+        completion = AsyncMock(return_value=SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="reply"))], usage=SimpleNamespace(prompt_tokens=100, completion_tokens=50)))
+        client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=completion)))
+        settings = {"ai_model": analysis.GATEWAY_MODEL}
+        with patch.dict(analysis.os.environ, env, clear=True), patch.object(analysis, "AsyncOpenAI", return_value=client) as factory, patch.object(analysis, "build_messages", side_effect=lambda settings, messages, mode, knowledge: messages), patch.object(analysis, "parse_ai_response", return_value="reply"), patch.object(analysis, "record_usage") as usage:
+            await analysis.analyze_lead(settings, [], "sales")
+            self.assertEqual(factory.call_args.kwargs["base_url"], analysis.GATEWAY_BASE_URL)
+            self.assertEqual(factory.call_args.kwargs["api_key"], "synthetic-gateway")
+            usage.assert_called_once_with(analysis.GATEWAY_MODEL, 100, 50)
+            await analysis.analyze_lead(settings, image, "sales")
+            self.assertEqual(factory.call_args.kwargs["api_key"], "synthetic-gap")
+            self.assertEqual(completion.call_args.kwargs["model"], analysis.SONNET_MODEL)
+            analysis.os.environ["AI_GATEWAY_ENABLED"] = "false"
+            await analysis.analyze_lead(settings, [], "sales")
+            self.assertEqual(completion.call_args.kwargs["model"], analysis.DEFAULT_MODEL)
+            analysis.os.environ["AI_GATEWAY_ENABLED"] = "true"
+            analysis.os.environ.pop("AI_GATEWAY_API_KEY")
+            factory.reset_mock()
+            await analysis.analyze_lead(settings, [], "sales")
+            factory.assert_not_called()
+
     def test_selected_chat_models_and_vision_routing(self):
         image = [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/png;base64,test"}}]}]
         for model in (analysis.SONNET_MODEL, analysis.VISION_MODEL):

@@ -19,6 +19,7 @@ USD_TOMAN = float(os.getenv("USD_TOMAN", "275000"))
 MARKUP = float(os.getenv("CREDIT_MARKUP", "1.5"))
 MODEL_USD_PER_MTOK = {
     "gapgpt-qwen-3.6": (0.4, 1.2),
+    "apx-deepseek-flash": (0.0375, 0.15),
     "claude-opus-4-6": (5.0, 25.0),
     "claude-opus-5-5": (4.0, 20.0),
     "claude-sonnet-5-5": (3.0, 15.0),

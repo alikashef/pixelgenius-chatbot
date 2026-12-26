@@ -39,7 +39,10 @@ async def save_ai_settings(
     db: AsyncSession = Depends(get_db),
     _: dict = Depends(get_current_admin),
 ):
-    from lib.ai.analyze_lead import AVAILABLE_MODELS, STRUCTURED_MODEL
+    from lib.ai.analyze_lead import AVAILABLE_MODELS, GATEWAY_MODEL, STRUCTURED_MODEL, gateway_available
+
+    if GATEWAY_MODEL in (body.settings.get("ai_model"), body.settings.get("designer_ai_model")) and not gateway_available():
+        raise HTTPException(status_code=422, detail="مدل APX نیازمند فعال‌سازی و تنظیم Gateway روی سرور است")
 
     if "ai_model" in body.settings and body.settings["ai_model"] not in AVAILABLE_MODELS:
         raise HTTPException(status_code=422, detail="مدل انتخاب‌شده برای مکالمه پشتیبانی نمی‌شود")

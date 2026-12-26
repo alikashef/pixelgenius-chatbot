@@ -399,6 +399,7 @@ export default function AdminDashboard() {
               <div className="grid gap-3 md:grid-cols-3">
                 {[
                   { key: "gapgpt-qwen-3.6", label: "GapGPT Qwen 3.6", desc: "سریع و اقتصادی" },
+                  { key: "apx-deepseek-flash", label: "APX DeepSeek Flash", desc: "گفتگوی متنی از Gateway (نیازمند فعال‌سازی)" },
                   { key: "gpt-5-mini", label: "GPT-5 mini", desc: "گفتگوی متنی و تحلیل نیازمندی‌ها" },
                   { key: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", desc: "طراحی، کدنویسی و پاسخ به متن و تصویر" },
                   { key: "claude-opus-4-6", label: "Claude Opus 4.6", desc: "قدرتمند و دقیق برای متن و تصویر" },
